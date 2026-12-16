@@ -53134,6 +53134,8 @@ renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x9fd2f2);
 scene.fog=new THREE.Fog(0xb9dcf5,70,190);
@@ -53145,24 +53147,24 @@ sun.shadow.camera.left=-30;sun.shadow.camera.right=30;
 sun.shadow.camera.top=30;sun.shadow.camera.bottom=-30;
 sun.shadow.camera.far=140;sun.shadow.bias=-0.0004;
 scene.add(sun);
-const hemi=new THREE.HemisphereLight(0xcfe8ff,0x9aa583,0.95);
+const hemi=new THREE.HemisphereLight(0xcfe8ff,0x9aa583,0.55);
 scene.add(hemi);
 
 // ---------- Helpers ----------
 const colliders=[];
 const M={
-  wall:new THREE.MeshLambertMaterial({color:0xf5efe2}),
-  wallIn:new THREE.MeshLambertMaterial({color:0xfaf6ec}),
-  accent:new THREE.MeshLambertMaterial({color:0x8a6a4f}),
-  stone:new THREE.MeshLambertMaterial({color:0x9aa0a6}),
-  roof:new THREE.MeshLambertMaterial({color:0x5d4a42}),
-  wood:new THREE.MeshLambertMaterial({color:0xa9743f}),
-  woodDark:new THREE.MeshLambertMaterial({color:0x6e4a2c}),
-  white:new THREE.MeshLambertMaterial({color:0xffffff}),
-  glass:new THREE.MeshLambertMaterial({color:0xaadcf2,transparent:true,opacity:0.42}),
-  frame:new THREE.MeshLambertMaterial({color:0x3c4650}),
-  metal:new THREE.MeshLambertMaterial({color:0xb9c2ca}),
-  black:new THREE.MeshLambertMaterial({color:0x22262c}),
+  wall:new THREE.MeshStandardMaterial({color:0xf5efe2}),
+  wallIn:new THREE.MeshStandardMaterial({color:0xfaf6ec}),
+  accent:new THREE.MeshStandardMaterial({color:0x8a6a4f}),
+  stone:new THREE.MeshStandardMaterial({color:0x9aa0a6}),
+  roof:new THREE.MeshStandardMaterial({color:0x5d4a42}),
+  wood:new THREE.MeshStandardMaterial({color:0xa9743f}),
+  woodDark:new THREE.MeshStandardMaterial({color:0x6e4a2c}),
+  white:new THREE.MeshStandardMaterial({color:0xffffff}),
+  glass:new THREE.MeshStandardMaterial({color:0xaadcf2,transparent:true,opacity:0.42}),
+  frame:new THREE.MeshStandardMaterial({color:0x3c4650}),
+  metal:new THREE.MeshStandardMaterial({color:0xb9c2ca}),
+  black:new THREE.MeshStandardMaterial({color:0x22262c}),
 };
 function box(w,h,d,mat,x,y,z,parent=scene,collide=false){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
@@ -53186,6 +53188,72 @@ function canvasTex(w,h,draw){
   const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
   return t;
 }
+
+// --- realistic procedural textures ---
+function noiseTex(base,vary,scale=1,repeat=4){
+  const t=canvasTex(256,256,(g,w,h)=>{
+    g.fillStyle=base;g.fillRect(0,0,w,h);
+    for(let i=0;i<9000;i++){
+      const v=(Math.random()-0.5)*vary;
+      g.fillStyle=`rgba(${v>0?255:0},${v>0?255:0},${v>0?255:0},${Math.abs(v)})`;
+      g.fillRect(Math.random()*w,Math.random()*h,2,2);
+    }
+  });
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);
+  return t;
+}
+const stuccoTex=noiseTex('#f3ecdc',0.16,1,3);
+const grassTex=noiseTex('#5d9c4c',0.35,1,26);
+const concreteTex=noiseTex('#b9bcc0',0.2,1,2);
+const roofTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#6e4a3e';g.fillRect(0,0,w,h);
+  const rows=6,cols=8;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    const x=c*w/cols+((r%2)*w/cols/2),y=r*h/rows;
+    const grad=g.createLinearGradient(x,y,x+w/cols,y);
+    grad.addColorStop(0,'#59392e');grad.addColorStop(0.5,'#8a5f4c');grad.addColorStop(1,'#4e3229');
+    g.fillStyle=grad;
+    g.beginPath();g.roundRect(x%w,y,w/cols-2,h/rows+8,7);g.fill();
+    g.fillStyle='rgba(0,0,0,0.35)';g.fillRect(x%w,y+h/rows-3,w/cols-2,4);
+  }
+});
+roofTex.wrapS=roofTex.wrapT=THREE.RepeatWrapping;roofTex.repeat.set(7,9);
+const marbleTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#eceae6';g.fillRect(0,0,w,h);
+  g.strokeStyle='rgba(140,145,155,0.55)';
+  for(let i=0;i<14;i++){
+    g.lineWidth=0.8+Math.random()*1.8;g.beginPath();
+    let x=Math.random()*w,y=0;g.moveTo(x,y);
+    while(y<h){x+=(Math.random()-0.5)*46;y+=22;g.lineTo(x,y);}
+    g.stroke();
+  }
+});
+marbleTex.wrapS=marbleTex.wrapT=THREE.RepeatWrapping;
+// sky gradient environment for PBR reflections
+{
+  const skyCv=document.createElement('canvas');skyCv.width=512;skyCv.height=256;
+  const sg=skyCv.getContext('2d');
+  const grad=sg.createLinearGradient(0,0,0,256);
+  grad.addColorStop(0,'#3d7dc4');grad.addColorStop(0.48,'#a8d2f2');
+  grad.addColorStop(0.55,'#e8f2e2');grad.addColorStop(1,'#7d9c68');
+  sg.fillStyle=grad;sg.fillRect(0,0,512,256);
+  sg.fillStyle='rgba(255,246,214,0.95)';
+  sg.beginPath();sg.arc(392,58,26,0,7);sg.fill();
+  const skyTex=new THREE.CanvasTexture(skyCv);
+  skyTex.mapping=THREE.EquirectangularReflectionMapping;
+  skyTex.colorSpace=THREE.SRGBColorSpace;
+  scene.background=skyTex;
+  scene.environment=skyTex;
+}
+M.wall.map=stuccoTex;M.wall.roughness=0.94;
+M.wallIn.roughness=0.96;
+M.roof.map=roofTex;M.roof.roughness=0.9;M.roof.color.set(0xffffff);
+M.stone.map=concreteTex;M.stone.roughness=0.95;
+M.wood.roughness=0.72;M.woodDark.roughness=0.68;
+M.glass.roughness=0.06;M.glass.metalness=0.35;M.glass.opacity=0.34;
+M.metal.roughness=0.32;M.metal.metalness=0.85;
+M.frame.roughness=0.5;M.frame.metalness=0.4;
+M.accent.roughness=0.85;
 const woodFloorTex=canvasTex(512,512,(g,w,h)=>{
   g.fillStyle='#b9834e';g.fillRect(0,0,w,h);
   const rows=8;
@@ -53216,15 +53284,15 @@ tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;tileTex.repeat.set(3,3);
 // ---------- Ground / garden ----------
 {
   const lawn=new THREE.Mesh(new THREE.PlaneGeometry(90,90),
-    new THREE.MeshLambertMaterial({color:0x74ad5e}));
+    new THREE.MeshStandardMaterial({map:grassTex,roughness:1}));
   lawn.rotation.x=-Math.PI/2;lawn.position.y=-0.03;lawn.receiveShadow=true;scene.add(lawn);
   // stone path to front door
   for(let i=0;i<6;i++)
     box(1.7,0.09,0.95,M.stone,-1.8,0.045,7.1+i*1.25);
   // terrace
-  box(10.6,0.18,1.7,new THREE.MeshLambertMaterial({color:0xcbb99e}),0,0.09,6.85);
+  box(10.6,0.18,1.7,new THREE.MeshStandardMaterial({color:0xcbb99e}),0,0.09,6.85);
   // fence + gate posts
-  const fenceMat=new THREE.MeshLambertMaterial({color:0xe9e2d2});
+  const fenceMat=new THREE.MeshStandardMaterial({color:0xe9e2d2});
   for(let x=-8;x<=8;x+=0.8){
     if(x>-3&&x<-0.6)continue;
     box(0.14,1.05,0.06,fenceMat,x,0.53,13.6);
@@ -53234,9 +53302,9 @@ tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;tileTex.repeat.set(3,3);
   for(const sx of [-8.2,8.2])for(const zz of [-9,13.6])
     box(0.34,1.3,0.34,M.stone,sx,0.65,zz,scene,true);
   // trees & bushes
-  const trunk=new THREE.MeshLambertMaterial({color:0x7a5230});
-  const leaf=new THREE.MeshLambertMaterial({color:0x4d9c4a,flatShading:true});
-  const sakura=new THREE.MeshLambertMaterial({color:0xf0a8c0,flatShading:true});
+  const trunk=new THREE.MeshStandardMaterial({color:0x7a5230});
+  const leaf=new THREE.MeshStandardMaterial({color:0x4d9c4a,flatShading:true});
+  const sakura=new THREE.MeshStandardMaterial({color:0xf0a8c0,flatShading:true});
   function tree(x,z,mat,s=1){
     cyl(0.14*s,0.26*s,2.2*s,trunk,x,1.1*s,z);
     for(let i=0;i<5;i++){
@@ -53253,7 +53321,7 @@ tileTex.wrapS=tileTex.wrapT=THREE.RepeatWrapping;tileTex.repeat.set(3,3);
     b.position.set(x,0.5,z);b.castShadow=true;scene.add(b);
   }
   // clouds
-  const cloudMat=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:0.92});
+  const cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,opacity:0.92});
   window.__clouds=[];
   for(let i=0;i<10;i++){
     const g=new THREE.Group();
@@ -53273,10 +53341,10 @@ const roofGroup=new THREE.Group();scene.add(roofGroup);
 // floors
 {
   const gf=new THREE.Mesh(new THREE.BoxGeometry(10.2,0.18,12.2),
-    new THREE.MeshLambertMaterial({map:woodFloorTex}));
+    new THREE.MeshStandardMaterial({map:woodFloorTex}));
   gf.position.y=0.09;gf.receiveShadow=true;scene.add(gf);
   // upper slab with stair opening x[3.3,5] z[-1.2,4.7]
-  const slabMat=new THREE.MeshLambertMaterial({map:woodFloorTex});
+  const slabMat=new THREE.MeshStandardMaterial({map:woodFloorTex});
   const s1=new THREE.Mesh(new THREE.BoxGeometry(8.3,0.22,12.2),slabMat);
   s1.position.set(-0.85,FH-0.11,0);s1.receiveShadow=true;s1.castShadow=true;scene.add(s1);
   const s2=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.22,4.9),slabMat);
@@ -53447,7 +53515,7 @@ wallSeg('z',3.3,-0.6,0.3,FH+2.2,FH*2,M.wallIn);
   }
   // ridge cap + chimney + dormer
   box(0.34,0.22,13.1,M.woodDark,0,FH*2+roofH+0.16,0,roofGroup);
-  box(0.8,1.7,0.8,new THREE.MeshLambertMaterial({color:0xa8574a}),-2.6,FH*2+roofH-0.2,-3.4,roofGroup);
+  box(0.8,1.7,0.8,new THREE.MeshStandardMaterial({color:0xa8574a}),-2.6,FH*2+roofH-0.2,-3.4,roofGroup);
   box(1.0,0.18,1.0,M.stone,-2.6,FH*2+roofH+0.72,-3.4,roofGroup);
 }
 
@@ -53462,8 +53530,8 @@ function tagDevice(dev,mesh){mesh.userData.device=dev;dev.meshes.push(mesh);retu
 // ---------- Furniture helpers ----------
 function sofa(x,z,rotY,color=0x5b7d9e){
   const g=new THREE.Group();g.position.set(x,0.18,z);g.rotation.y=rotY;scene.add(g);
-  const mat=new THREE.MeshLambertMaterial({color});
-  const cush=new THREE.MeshLambertMaterial({color:new THREE.Color(color).offsetHSL(0,0,0.07)});
+  const mat=new THREE.MeshStandardMaterial({color});
+  const cush=new THREE.MeshStandardMaterial({color:new THREE.Color(color).offsetHSL(0,0,0.07)});
   box(2.7,0.5,1.05,mat,0,0.42,0,g);
   box(2.7,0.85,0.28,mat,0,0.85,-0.42,g);
   box(0.3,0.68,1.05,mat,-1.35,0.66,0,g);
@@ -53474,7 +53542,7 @@ function sofa(x,z,rotY,color=0x5b7d9e){
   }
   const pillowCols=[0xf2c14e,0xe8836b,0x7fb069];
   pillowCols.forEach((pc,i)=>{
-    const p=box(0.42,0.42,0.15,new THREE.MeshLambertMaterial({color:pc}),-0.85+i*0.85,0.95,-0.18,g);
+    const p=box(0.42,0.42,0.15,new THREE.MeshStandardMaterial({color:pc}),-0.85+i*0.85,0.95,-0.18,g);
     p.rotation.z=(i-1)*0.18;p.rotation.x=-0.2;
   });
   colliders.push({minX:x-1.5,maxX:x+1.5,minZ:z-0.65,maxZ:z+0.65,y0:0,y1:1.3});
@@ -53492,8 +53560,8 @@ function tableSet(x,z){
     for(const sx of [-0.2,0.2])for(const sz of [-0.18,0.18])
       box(0.06,0.47,0.06,M.woodDark,sx,0.24,sz,ch);
   }
-  const vase=cyl(0.09,0.13,0.3,new THREE.MeshLambertMaterial({color:0x7fb3d5}),0,0.96,0,g);
-  sph(0.17,new THREE.MeshLambertMaterial({color:0xe8836b,flatShading:true}),0,1.28,0,g);
+  const vase=cyl(0.09,0.13,0.3,new THREE.MeshStandardMaterial({color:0x7fb3d5}),0,0.96,0,g);
+  sph(0.17,new THREE.MeshStandardMaterial({color:0xe8836b,flatShading:true}),0,1.28,0,g);
   colliders.push({minX:x-1.05,maxX:x+1.05,minZ:z-0.65,maxZ:z+0.65,y0:0,y1:1});
 }
 function bed(x,z,rotY,blanket=0x7fb3d5,yBase=FH){
@@ -53501,8 +53569,8 @@ function bed(x,z,rotY,blanket=0x7fb3d5,yBase=FH){
   box(1.8,0.32,2.5,M.woodDark,0,0.28,0,g);
   box(1.8,1.05,0.14,M.wood,0,0.72,-1.28,g);
   box(1.68,0.26,2.34,M.white,0,0.56,0,g);
-  const bl=box(1.72,0.16,1.6,new THREE.MeshLambertMaterial({color:blanket}),0,0.66,0.36,g);
-  box(1.72,0.07,0.5,new THREE.MeshLambertMaterial({color:new THREE.Color(blanket).offsetHSL(0,0,-0.09)}),0,0.72,-0.28,g);
+  const bl=box(1.72,0.16,1.6,new THREE.MeshStandardMaterial({color:blanket}),0,0.66,0.36,g);
+  box(1.72,0.07,0.5,new THREE.MeshStandardMaterial({color:new THREE.Color(blanket).offsetHSL(0,0,-0.09)}),0,0.72,-0.28,g);
   for(const sx of [-0.44,0.44]){
     const p=box(0.66,0.17,0.44,M.white,sx,0.74,-0.88,g);p.rotation.x=-0.14;
   }
@@ -53527,16 +53595,16 @@ function deskSet(x,z,rotY,yBase=FH){
   box(0.56,0.34,0.02,new THREE.MeshBasicMaterial({color:0x9fd8f2}),-0.1,1.12,-0.155,g);
   box(0.5,0.03,0.2,M.black,-0.1,0.82,0.08,g);
   const ch=new THREE.Group();ch.position.set(0,0,0.75);ch.rotation.y=Math.PI;g.add(ch);
-  box(0.5,0.08,0.48,new THREE.MeshLambertMaterial({color:0x44586e}),0,0.5,0,ch);
-  box(0.5,0.62,0.08,new THREE.MeshLambertMaterial({color:0x44586e}),0,0.88,-0.22,ch);
+  box(0.5,0.08,0.48,new THREE.MeshStandardMaterial({color:0x44586e}),0,0.5,0,ch);
+  box(0.5,0.62,0.08,new THREE.MeshStandardMaterial({color:0x44586e}),0,0.88,-0.22,ch);
   cyl(0.04,0.04,0.5,M.metal,0,0.25,0,ch);
   return g;
 }
 function plant(x,z,yBase=0,s=1){
   const g=new THREE.Group();g.position.set(x,yBase,z);scene.add(g);
-  cyl(0.2*s,0.15*s,0.36*s,new THREE.MeshLambertMaterial({color:0xc46a4a}),0,0.18*s,0,g);
+  cyl(0.2*s,0.15*s,0.36*s,new THREE.MeshStandardMaterial({color:0xc46a4a}),0,0.18*s,0,g);
   cyl(0.035*s,0.05*s,0.6*s,M.woodDark,0,0.62*s,0,g);
-  const leaf=new THREE.MeshLambertMaterial({color:0x4d9c4a,flatShading:true});
+  const leaf=new THREE.MeshStandardMaterial({color:0x4d9c4a,flatShading:true});
   for(let i=0;i<4;i++){
     const m=new THREE.Mesh(new THREE.IcosahedronGeometry(0.3*s,0),leaf);
     m.position.set(Math.cos(i*1.7)*0.2*s,(1.05+i*0.14)*s,Math.sin(i*1.7)*0.2*s);
@@ -53563,10 +53631,10 @@ function painting(x,y,z,rotY,w=1.2,h=0.85,hue=0.55){
 }
 function rug(x,z,w,d,color,yBase=0.19){
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,0.03,d),
-    new THREE.MeshLambertMaterial({color}));
+    new THREE.MeshStandardMaterial({color}));
   m.position.set(x,yBase,z);m.receiveShadow=true;scene.add(m);
   const inner=new THREE.Mesh(new THREE.BoxGeometry(w-0.5,0.035,d-0.5),
-    new THREE.MeshLambertMaterial({color:new THREE.Color(color).offsetHSL(0,0,0.08)}));
+    new THREE.MeshStandardMaterial({color:new THREE.Color(color).offsetHSL(0,0,0.08)}));
   inner.position.set(x,yBase,z);inner.receiveShadow=true;scene.add(inner);
 }
 
@@ -53574,7 +53642,7 @@ function rug(x,z,w,d,color,yBase=0.19){
 function ceilingLight(x,y,z,parent=scene){
   const g=new THREE.Group();g.position.set(x,y,z);parent.add(g);
   cyl(0.03,0.03,0.34,M.black,0,-0.17,0,g);
-  const shade=cyl(0.13,0.3,0.3,new THREE.MeshLambertMaterial({color:0xf3e2b8}),0,-0.48,0,g,18);
+  const shade=cyl(0.13,0.3,0.3,new THREE.MeshStandardMaterial({color:0xf3e2b8}),0,-0.48,0,g,18);
   const bulbMat=new THREE.MeshBasicMaterial({color:0x8a8f94});
   const bulb=sph(0.11,bulbMat,0,-0.62,0,g);bulb.castShadow=false;
   const light=new THREE.PointLight(0xffd9a0,0,11,1.6);
@@ -53619,9 +53687,9 @@ sofa(0.4,2.55,0,0x5b7d9e);
   box(1.35,0.08,0.7,M.woodDark,0.4,0.58,4.05,scene,true);
   for(const sx of [-0.58,0.58])for(const sz of [-0.26,0.26])
     box(0.07,0.42,0.07,M.black,0.4+sx,0.37,4.05+sz);
-  box(0.42,0.06,0.3,new THREE.MeshLambertMaterial({color:0xc0392b}),0.05,0.66,3.95);
-  box(0.36,0.05,0.26,new THREE.MeshLambertMaterial({color:0x2471a3}),0.08,0.715,3.97);
-  sph(0.14,new THREE.MeshLambertMaterial({color:0xe8e2d4}),0.85,0.74,4.15);
+  box(0.42,0.06,0.3,new THREE.MeshStandardMaterial({color:0xc0392b}),0.05,0.66,3.95);
+  box(0.36,0.05,0.26,new THREE.MeshStandardMaterial({color:0x2471a3}),0.08,0.715,3.97);
+  sph(0.14,new THREE.MeshStandardMaterial({color:0xe8e2d4}),0.85,0.74,4.15);
   // TV console on front wall
   box(2.6,0.5,0.45,M.wood,1.9,0.43,5.68,scene,true);
   box(2.4,0.06,0.4,M.woodDark,1.9,0.71,5.68);
@@ -53696,8 +53764,8 @@ painting(-3.6,1.95,5.86,Math.PI,0.95,1.15,0.75);
 // ---------- Kitchen + dining ----------
 {
   // L counter along back + left wall
-  const cabMat=new THREE.MeshLambertMaterial({color:0x46647a});
-  const topMat=new THREE.MeshLambertMaterial({color:0xe9e2d2});
+  const cabMat=new THREE.MeshStandardMaterial({color:0x46647a});
+  const topMat=new THREE.MeshStandardMaterial({map:marbleTex,roughness:0.25});
   box(4.1,0.92,0.68,cabMat,-2.85,0.64,-5.6,scene,true);
   box(4.2,0.07,0.76,topMat,-2.85,1.14,-5.6);
   box(0.68,0.92,3.1,cabMat,-4.6,0.64,-3.9,scene,true);
@@ -53719,21 +53787,21 @@ painting(-3.6,1.95,5.86,Math.PI,0.95,1.15,0.75);
     cyl(0.2,0.2,0.07,M.wood,-2.7+sx,0.78,-2.35);
     cyl(0.04,0.04,0.72,M.black,-2.7+sx,0.4,-2.35);
   }
-  sph(0.16,new THREE.MeshLambertMaterial({color:0xf2994a}),-3.15,1.3,-3.1);
-  sph(0.14,new THREE.MeshLambertMaterial({color:0xeb5757}),-2.9,1.28,-3.22);
-  sph(0.13,new THREE.MeshLambertMaterial({color:0x7fb069}),-2.62,1.27,-3.02);
+  sph(0.16,new THREE.MeshStandardMaterial({color:0xf2994a}),-3.15,1.3,-3.1);
+  sph(0.14,new THREE.MeshStandardMaterial({color:0xeb5757}),-2.9,1.28,-3.22);
+  sph(0.13,new THREE.MeshStandardMaterial({color:0x7fb069}),-2.62,1.27,-3.02);
 }
 let fridgeDoor;
 {
   const g=new THREE.Group();g.position.set(-4.45,0.18,-1.55);scene.add(g);
   const body=box(0.95,2.05,0.78,M.metal,0,1.03,0,g);
   fridgeDoor=new THREE.Group();fridgeDoor.position.set(-0.475,0,0.39);g.add(fridgeDoor);
-  const door=box(0.95,1.28,0.07,new THREE.MeshLambertMaterial({color:0xd7dee4}),0.475,1.42,0,fridgeDoor);
-  box(0.95,0.68,0.07,new THREE.MeshLambertMaterial({color:0xc9d3da}),0.475,0.42,0,fridgeDoor);
+  const door=box(0.95,1.28,0.07,new THREE.MeshStandardMaterial({color:0xd7dee4}),0.475,1.42,0,fridgeDoor);
+  box(0.95,0.68,0.07,new THREE.MeshStandardMaterial({color:0xc9d3da}),0.475,0.42,0,fridgeDoor);
   box(0.05,0.62,0.05,M.black,0.88,1.42,0.08,fridgeDoor);
   // food inside (visible when open)
   const cols=[0xeb5757,0xf2c14e,0x7fb069,0x56ccf2,0xf2994a];
-  cols.forEach((c,i)=>box(0.16,0.24,0.16,new THREE.MeshLambertMaterial({color:c}),
+  cols.forEach((c,i)=>box(0.16,0.24,0.16,new THREE.MeshStandardMaterial({color:c}),
     -0.28+(i%3)*0.28,0.85+Math.floor(i/3)*0.55,0.12,g));
   colliders.push({minX:-4.95,maxX:-3.95,minZ:-1.98,maxZ:-1.12,y0:0,y1:2.2});
   window.__fridgeBody=body;window.__fridgeDoorMesh=door;
@@ -53750,7 +53818,7 @@ painting(1.3,1.95,-5.86,0,1.6,1.0,0.36);
 function airCon(x,y,z,rotY){
   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotY;scene.add(g);
   const body=box(1.15,0.34,0.26,M.white,0,0,0,g);
-  const flap=box(1.05,0.16,0.04,new THREE.MeshLambertMaterial({color:0xdfe7ec}),0,-0.14,0.13,g);
+  const flap=box(1.05,0.16,0.04,new THREE.MeshStandardMaterial({color:0xdfe7ec}),0,-0.14,0.13,g);
   const ledMat=new THREE.MeshBasicMaterial({color:0x666666});
   const led=sph(0.035,ledMat,0.45,0.06,0.14,g);led.castShadow=false;
   return {group:g,body,flap,ledMat};
@@ -53772,7 +53840,7 @@ tagDevice(devACMaster,acMaster.body);
 function bathroom(x,z,yBase,rotY=0){
   const g=new THREE.Group();g.position.set(x,yBase,z);g.rotation.y=rotY;scene.add(g);
   const tile=new THREE.Mesh(new THREE.BoxGeometry(1.56,0.06,4.6),
-    new THREE.MeshLambertMaterial({map:tileTex}));
+    new THREE.MeshStandardMaterial({map:tileTex}));
   tile.position.y=0.03;tile.receiveShadow=true;g.add(tile);
   // toilet
   cyl(0.21,0.16,0.42,M.white,0,0.24,-1.85,g,14);
@@ -53809,7 +53877,7 @@ for(const sx of [-4.15,-1.65]){
 const lampMasterMat=new THREE.MeshBasicMaterial({color:0x8a8f94});
 {
   cyl(0.05,0.09,0.34,M.black,-4.15,FH+0.72,5.55);
-  const shade=cyl(0.14,0.2,0.26,new THREE.MeshLambertMaterial({color:0xf3e2b8}),-4.15,FH+1.0,5.55,scene,16);
+  const shade=cyl(0.14,0.2,0.26,new THREE.MeshStandardMaterial({color:0xf3e2b8}),-4.15,FH+1.0,5.55,scene,16);
   const bulb=sph(0.08,lampMasterMat,-4.15,FH+0.94,5.55);bulb.castShadow=false;
   const pl=new THREE.PointLight(0xffd9a0,0,7,1.7);
   pl.position.set(-4.15,FH+1.05,5.4);scene.add(pl);
@@ -53869,7 +53937,7 @@ tagDevice(devDoor,frontDoorMesh);
 }
 // curtains living window
 for(const sx of [0.02,3.78]){
-  const cur=box(0.42,2.5,0.14,new THREE.MeshLambertMaterial({color:0xf3e6d4}),sx,1.72,5.8);
+  const cur=box(0.42,2.5,0.14,new THREE.MeshStandardMaterial({color:0xf3e6d4}),sx,1.72,5.8);
   cur.scale.z=1;
 }
 
@@ -54042,7 +54110,7 @@ document.getElementById('btnNight').addEventListener('click',e=>{
     sun.intensity=0.25;sun.color.set(0xaac4e8);hemi.intensity=0.32;
   }else{
     scene.background.set(0x9fd2f2);scene.fog.color.set(0xb9dcf5);
-    sun.intensity=2.7;sun.color.set(0xfff1d6);hemi.intensity=0.95;
+    sun.intensity=2.7;sun.color.set(0xfff1d6);hemi.intensity=0.55;
   }
 });
 
@@ -54249,35 +54317,27 @@ document.getElementById('btnPlan').addEventListener('click',()=>{
 document.getElementById('btnStruct').addEventListener('click',()=>{
   setActive('btnStruct');
   const st=structSVG();
-  openPanel('🏗️ Sơ đồ kết cấu','Hệ khung cột – dầm – sàn bê tông cốt thép · lưới cột 3,33 × 4,0 m',
+  openPanel('🏗️ Sơ đồ kết cấu','Hệ khung cột – dầm – sàn BTCT · cột tại giao điểm tường chịu lực, không cột giữa phòng khách',
   `<div class="planWrap">
-     <div class="planBox"><h4>MẶT BẰNG KẾT CẤU (DẦM – CỘT – SÀN)</h4>${st.plan}</div>
-     <div class="planBox"><h4>MẶT CẮT NGANG</h4>${st.sec}
-       <div class="note" style="text-align:left"><b>Thông số tham khảo:</b><br>
-       · Cột BTCT 220×220 (tầng 1), 200×200 (tầng 2)<br>
-       · Dầm chính 220×400, dầm phụ 200×300<br>
-       · Sàn BTCT dày 120 mm, bê tông B20 (M250)<br>
-       · Móng đơn BTCT + giằng móng, sâu chôn ≈ 1,2 m<br>
-       · Tường bao gạch 200, tường ngăn gạch 100<br>
-       · Mái dốc lợp ngói, đỉnh mái +9,300 m</div>
-     </div>
+     <div class="planBox"><h4>MẶT BẰNG DẦM – CỘT – SÀN</h4>${st.plan}</div>
+     <div class="planBox"><h4>MẶT BẰNG MÓNG</h4>${st.found}</div>
+     <div class="planBox"><h4>MẶT CẮT NGANG</h4>${st.sec}${st.schedule}</div>
    </div>
-   <div class="note">Sơ đồ mang tính minh họa nguyên lý kết cấu cho nhà 2 lầu nhịp nhỏ. Khi xây thật cần kỹ sư kết cấu tính toán theo địa chất khu đất,
-   tải trọng và tiêu chuẩn Việt Nam hiện hành trước khi thi công.</div>`);
+   <div class="note">Sơ đồ nguyên lý kết cấu nhà 2 lầu nhịp nhỏ theo cách làm nhà dân Việt Nam. Xây thật cần kỹ sư kết cấu
+   khảo sát địa chất, tính tải trọng và ra bản vẽ thép chi tiết từng cấu kiện trước khi thi công.</div>`);
 });
 document.getElementById('btnMep').addEventListener('click',()=>{
   setActive('btnMep');
   const mep=mepSVG();
-  openPanel('⚡ Sơ đồ MEP (điện – nước)','Mặt bằng tầng 1 · tầng 2 bố trí tương tự theo phòng',
+  openPanel('⚡ Sơ đồ MEP (điện – nước)','Điện 2 tầng theo mạch CB riêng · cấp thoát nước có thông hơi và bể phốt',
   `<div class="planWrap">
-     <div class="planBox"><h4>HỆ THỐNG ĐIỆN</h4>${mep.elec}</div>
-     <div class="planBox"><h4>HỆ THỐNG CẤP THOÁT NƯỚC</h4>${mep.water}</div>
+     <div class="planBox"><h4>ĐIỆN TẦNG 1</h4>${mep.elec}</div>
+     <div class="planBox"><h4>ĐIỆN TẦNG 2</h4>${mep.elec2}</div>
+     <div class="planBox"><h4>CẤP THOÁT NƯỚC</h4>${mep.water}${mep.circuits}</div>
    </div>
-   <div class="note"><b>Điện:</b> tủ điện tổng cạnh cửa chính, chia mạch riêng cho chiếu sáng, ổ cắm, điều hòa và bếp;
-   mỗi phòng có đèn trần + ổ cắm đôi, bếp dùng dây 4 mm² cho bếp từ. <b>Nước:</b> cấp Ø25 từ bồn mái xuống bếp và WC,
-   thoát Ø90 gom về hố ga sau nhà, có ống thông hơi. Sơ đồ minh họa vị trí thiết bị, thi công thật cần bản vẽ MEP chi tiết và thợ điện nước có tay nghề.</div>`);
+   <div class="note">Vị trí đèn, ổ cắm, công tắc và đường ống theo đúng bố trí nội thất trong mô hình 3D.
+   Thi công thật cần bản vẽ MEP chi tiết (cao độ ổ cắm, độ dốc ống thoát 1–2%) và thợ điện nước có tay nghề.</div>`);
 });
-
 // ---------- Main loop ----------
 const clock=new THREE.Clock();
 let elapsed=0,tvTimer=0;
@@ -54320,6 +54380,147 @@ setTimeout(()=>{
   l.style.opacity='0';setTimeout(()=>l.remove(),550);
 },350);
 window.__house={player,devices,toggleDevice,setDevice,openPanel,planSVG,structSVG,mepSVG};
+
+// ---------- Diagrams v2 (detailed, override v1) ----------
+function structSVG(){
+  const cols=[[-5,-6],[-1.7,-6],[1.7,-6],[5,-6],[-5,-2.4],[5,-2.4],[-5,1.2],[-0.7,1.2],[3.3,1.2],[5,1.2],[-5,6],[-1.7,6],[1.7,6],[5,6],[3.3,-1.2]];
+  function framePlan(foundation){
+    let s=`<svg width="470" height="540" viewBox="0 0 470 540" xmlns="http://www.w3.org/2000/svg" style="background:#f4f7f9;border-radius:12px">`;
+    s+=dimH(-5,5,34,'10 000')+dimV(-6,6,34,'12 000');
+    s+=`<rect x="${px(-5)}" y="${pz(6)}" width="${10*S}" height="${12*S}" fill="#fdfbf4" stroke="#22303c" stroke-width="2.5"/>`;
+    // beams along bearing walls
+    const beams=[[-5,6,5,6],[-5,-6,5,-6],[-5,-6,-5,6],[5,-6,5,6],
+      [-5,1.2,3.3,1.2],[-0.7,-6,-0.7,1.2],[3.3,-6,3.3,1.2],[3.3,-1.2,5,-1.2],
+      [-1.7,-6,-1.7,1.2],[1.7,-6,1.7,1.2],[-5,-2.4,5,-2.4]];
+    for(const [x0,z0,x1,z1] of beams){
+      const col=foundation?'#7a8a96':'#b9770e';
+      s+=`<line x1="${px(x0)}" y1="${pz(z0)}" x2="${px(x1)}" y2="${pz(z1)}" stroke="${col}" stroke-width="${foundation?4:6}" opacity="0.6" ${foundation?'stroke-dasharray="7 4"':''}/>`;
+    }
+    if(!foundation){
+      // slab span arrows
+      for(const [cx,cz] of [[-3.3,3.6],[0,3.6],[3.3,3.6],[-2.85,-4.2],[1.3,-4.2],[-2.85,-0.6],[1.3,-0.6]])
+        s+=`<text x="${px(cx)}" y="${pz(cz)}" font-size="11" fill="#7a8a96" text-anchor="middle">SÀN 120 ⇄</text>`;
+      s+=`<text x="${px(4.15)}" y="${pz(2.6)}" font-size="10.5" fill="#c0392b" text-anchor="middle" transform="rotate(-90 ${px(4.15)} ${pz(2.6)})">BẢN THANG BTCT 100 + DẦM THANG</text>`;
+    }
+    cols.forEach(([x,z],i)=>{
+      if(foundation)
+        s+=`<rect x="${px(x)-24}" y="${pz(z)-24}" width="48" height="48" fill="#e3e9ee" stroke="#5b7185" stroke-width="1.6"/>
+            <rect x="${px(x)-15}" y="${pz(z)-15}" width="30" height="30" fill="none" stroke="#93a5b3" stroke-dasharray="3 3"/>`;
+      s+=`<rect x="${px(x)-8}" y="${pz(z)-8}" width="16" height="16" fill="#22303c"/>
+          <text x="${px(x)+12}" y="${pz(z)-9}" font-size="10" fill="#40566a">C${i+1}</text>`;
+    });
+    s+=`<text x="235" y="526" font-size="12" fill="#40566a" text-anchor="middle">${foundation?'MÓNG ĐƠN 1,4×1,4 m · GIẰNG MÓNG 200×300 (nét đứt)':'DẦM CHÍNH 220×400 · DẦM PHỤ 200×300 · CỘT 220×220'}</text></svg>`;
+    return s;
+  }
+  let sec=`<svg width="470" height="330" viewBox="0 0 470 330" xmlns="http://www.w3.org/2000/svg" style="background:#f4f7f9;border-radius:12px">`;
+  const gy=272,sy=v=>gy-v*25,sx=x=>66+(x+5)*34;
+  sec+=`<line x1="26" y1="${gy}" x2="452" y2="${gy}" stroke="#7a8a96" stroke-width="2"/>
+  <text x="30" y="${gy+17}" font-size="11" fill="#6b8093">±0.000</text>`;
+  for(const x of [-5,-1.7,1.7,5]){
+    sec+=`<path d="M ${sx(x)-24} ${gy+22} L ${sx(x)+24} ${gy+22} L ${sx(x)+10} ${gy+6} L ${sx(x)-10} ${gy+6} Z" fill="#9aa0a6"/>
+          <rect x="${sx(x)-5}" y="${sy(6.8)}" width="10" height="${gy-sy(6.8)}" fill="#22303c"/>`;
+  }
+  sec+=`<rect x="${sx(-5)}" y="${gy+12}" width="${10*34}" height="8" fill="#7a8a96"/>
+  <text x="${sx(0)}" y="${gy+36}" font-size="11" fill="#6b8093" text-anchor="middle">GIẰNG MÓNG · ĐÁY MÓNG −1.200</text>`;
+  for(const y of [0,3.4,6.8])
+    sec+=`<rect x="${sx(-5)}" y="${sy(y)-4}" width="${10*34}" height="8" fill="#b9770e" opacity="0.85"/>
+          <text x="${sx(5)+10}" y="${sy(y)+4}" font-size="11.5" fill="#40566a">+${y.toFixed(3)}</text>`;
+  sec+=`<path d="M ${sx(-5.55)} ${sy(6.8)} L ${sx(0)} ${sy(9.3)} L ${sx(5.55)} ${sy(6.8)}" fill="none" stroke="#5d4a42" stroke-width="7"/>
+  <text x="${sx(0)}" y="${sy(9.3)-12}" font-size="12" fill="#40566a" text-anchor="middle">ĐỈNH MÁI +9.300</text>
+  <text x="${sx(-3.35)}" y="${sy(1.7)}" font-size="12" fill="#6b8093" text-anchor="middle">TẦNG 1 · 3,4 m</text>
+  <text x="${sx(-3.35)}" y="${sy(5.1)}" font-size="12" fill="#6b8093" text-anchor="middle">TẦNG 2 · 3,4 m</text></svg>`;
+  const schedule=`<div class="note" style="text-align:left"><b>Bảng cấu kiện (tham khảo nhà 2 lầu, đất tốt):</b><br>
+  · <b>Cột</b> C1–C15: 220×220 tầng 1, 200×200 tầng 2 · thép dọc 4Ø16, đai Ø6 a150 (a100 vùng nối)<br>
+  · <b>Dầm chính</b> 220×400 nhịp ≤ 4,8 m: thép dưới 3Ø18, trên 2Ø16, đai Ø6 a150<br>
+  · <b>Dầm phụ</b> 200×300: 2Ø16 dưới, 2Ø14 trên · <b>Sàn</b> BTCT 120, thép Ø8 a150 hai lớp vùng âm<br>
+  · <b>Móng đơn</b> 1,4×1,4×0,5 m dưới mỗi cột, giằng móng 200×300, bê tông lót 100<br>
+  · Bê tông B20 (M250), thép CB300-V · tường bao gạch đặc 200, ngăn 100<br>
+  · Cột đặt tại giao điểm tường bao/tường ngăn chịu lực — không cột giữa phòng khách</div>`;
+  return {plan:framePlan(false),found:framePlan(true),sec,schedule};
+}
+function mepSVG(){
+  function base(floor){
+    let s=`<svg width="470" height="560" viewBox="0 0 470 560" xmlns="http://www.w3.org/2000/svg" style="background:#f4f7f9;border-radius:12px">`;
+    s+=outerWalls();
+    if(floor===1){
+      s+=innerWall(-5,1.2,-1.7,1.2)+innerWall(1.7,1.2,3.3,1.2);
+      s+=innerWall(-0.7,-6,-0.7,-1.4)+innerWall(-0.7,-0.4,-0.7,1.2);
+      s+=innerWall(3.3,-6,3.3,-2.2)+innerWall(3.3,-1.3,3.3,1.2);
+      s+=roomLabel(0.2,4.4,'KHÁCH','')+roomLabel(-2.85,-1.6,'BẾP','')
+        +roomLabel(1.3,-4.6,'ĂN','')+roomLabel(4.15,-4.9,'WC','');
+    }else{
+      s+=innerWall(0.9,0.4,0.9,1.0)+innerWall(0.9,1.9,0.9,6);
+      s+=innerWall(-5,0.4,-1.6,0.4)+innerWall(-0.7,0.4,1.6,0.4)+innerWall(2.5,0.4,3.3,0.4);
+      s+=innerWall(-0.5,-6,-0.5,0.4)+innerWall(3.3,-6,3.3,-0.6);
+      s+=roomLabel(-2.05,1.6,'NGỦ CHÍNH','')+roomLabel(-2.75,-1.4,'NGỦ 2','')
+        +roomLabel(1.4,-1.4,'NGỦ 3','')+roomLabel(4.15,-4.4,'TẮM','');
+    }
+    return s;
+  }
+  const lamp=(x,z)=>`<circle cx="${px(x)}" cy="${pz(z)}" r="10" fill="#fff3b0" stroke="#d9930d" stroke-width="2"/>
+    <line x1="${px(x)-7}" y1="${pz(z)-7}" x2="${px(x)+7}" y2="${pz(z)+7}" stroke="#d9930d"/>
+    <line x1="${px(x)+7}" y1="${pz(z)-7}" x2="${px(x)-7}" y2="${pz(z)+7}" stroke="#d9930d"/>`;
+  const down=(x,z)=>`<circle cx="${px(x)}" cy="${pz(z)}" r="5.5" fill="#fff" stroke="#d9930d" stroke-width="1.8"/>`;
+  const socket=(x,z,t='')=>`<rect x="${px(x)-7}" y="${pz(z)-7}" width="14" height="14" fill="#fff" stroke="#1d6fb8" stroke-width="2"/>
+    <circle cx="${px(x)-3}" cy="${pz(z)}" r="1.8" fill="#1d6fb8"/><circle cx="${px(x)+3}" cy="${pz(z)}" r="1.8" fill="#1d6fb8"/>
+    ${t?`<text x="${px(x)}" y="${pz(z)-11}" font-size="9.5" fill="#1d6fb8" text-anchor="middle">${t}</text>`:''}`;
+  const sw=(x,z)=>`<circle cx="${px(x)}" cy="${pz(z)}" r="6" fill="#fff" stroke="#40566a" stroke-width="1.8"/>
+    <text x="${px(x)}" y="${pz(z)+3.5}" font-size="8.5" fill="#40566a" text-anchor="middle">S</text>`;
+  const ac=(x,z)=>`<rect x="${px(x)-14}" y="${pz(z)-6}" width="28" height="12" fill="#bfe3f5" stroke="#1d6fb8"/>
+    <text x="${px(x)}" y="${pz(z)-10}" font-size="9.5" fill="#1d6fb8" text-anchor="middle">ĐIỀU HÒA</text>`;
+  const wire=(pts,color='#d9930d')=>`<path d="M ${pts.map(p=>px(p[0])+' '+pz(p[1])).join(' L ')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-dasharray="6 4"/>`;
+  // --- electrical floor 1 ---
+  let e1=base(1);
+  e1+=lamp(0.4,3.8)+down(-3.4,4.6)+down(3.4,4.6)+down(-3.4,2.2)+down(3.4,2.2);
+  e1+=lamp(-2.8,-2.6)+lamp(1.3,-2.8)+down(4.15,-3.6)+down(4.15,2.6);
+  e1+=socket(-4.7,2.2)+socket(4.7,2.2)+socket(1.9,5.7,'TV')+socket(-4.7,-4.6)+socket(-1.0,-5.7,'BẾP TỪ')
+     +socket(-4.7,-2.4,'TỦ LẠNH')+socket(2.9,-5.7)+socket(4.7,5.2)+socket(-3.4,5.7);
+  e1+=sw(-2.9,5.7)+sw(-1.55,0.95)+sw(3.05,-1.55)+sw(-0.95,-0.15);
+  e1+=ac(4.55,3.4);
+  e1+=`<rect x="${px(-4.9)}" y="${pz(5.55)}" width="36" height="46" fill="#22303c"/>
+    <text x="${px(-4.9)+18}" y="${pz(5.55)+28}" font-size="12" fill="#fff" text-anchor="middle">CB</text>
+    <text x="${px(-4.9)+18}" y="${pz(5.55)+62}" font-size="10" fill="#40566a" text-anchor="middle">TỦ ĐIỆN</text>`;
+  e1+=wire([[-4.35,5.2],[0.4,5.2],[0.4,3.8]]);
+  e1+=wire([[-4.35,4.9],[-4.35,-2.6],[-2.8,-2.6],[1.3,-2.8],[4.15,-3.6]]);
+  e1+=wire([[-4.35,4.6],[4.55,4.6],[4.55,3.4]],'#1d6fb8');
+  e1+=`<text x="235" y="548" font-size="11.5" fill="#40566a" text-anchor="middle">ĐÈN TRẦN/DOWNLIGHT · ▣ Ổ CẮM ĐÔI · S CÔNG TẮC · DÂY ĐI ÂM TRẦN</text></svg>`;
+  // --- electrical floor 2 ---
+  let e2=base(2);
+  e2+=lamp(-2.1,3.2)+down(-4.2,5.2)+down(0.2,5.2)+lamp(-2.8,-2.8)+lamp(1.4,-2.8)+down(4.15,-3.6)+down(2.9,5.0);
+  e2+=socket(-4.7,4.4)+socket(0.6,5.7)+socket(-4.7,-4.8)+socket(-0.8,-5.7)+socket(2.9,-5.7)+socket(4.7,4.6);
+  e2+=sw(0.65,1.45)+sw(-1.15,0.15)+sw(2.05,0.15)+sw(3.05,-0.85);
+  e2+=ac(-4.55,3.2)+ac(-2.8,-5.55)+ac(1.4,-5.55);
+  e2+=wire([[0.65,1.45],[-2.1,1.45],[-2.1,3.2]]);
+  e2+=wire([[2.05,0.15],[1.4,0.15],[1.4,-2.8],[-2.8,-2.8]]);
+  e2+=`<rect x="${px(3.55)}" y="${pz(-5.5)}" width="30" height="20" fill="#f6d8d8" stroke="#c0392b"/>
+    <text x="${px(3.55)+15}" y="${pz(-5.5)-6}" font-size="9.5" fill="#c0392b" text-anchor="middle">NƯỚC NÓNG</text>`;
+  e2+=`<text x="235" y="548" font-size="11.5" fill="#40566a" text-anchor="middle">MỖI PHÒNG NGỦ 1 MẠCH ĐIỀU HÒA RIÊNG CB 16A · DÂY 2,5 mm²</text></svg>`;
+  // --- plumbing ---
+  let w=base(1);
+  const pipe=(pts,color,dash='')=>`<path d="M ${pts.map(p=>px(p[0])+' '+pz(p[1])).join(' L ')}" fill="none" stroke="${color}" stroke-width="3" ${dash}/>`;
+  w+=pipe([[-6.4,-5.6],[-3.6,-5.6],[4.15,-5.6],[4.15,-2.1]],'#1d6fb8');
+  w+=pipe([[4.15,-5.6],[4.15,-3.6]],'#c0392b');
+  w+=pipe([[-3.6,-5.3],[4.15,-5.3]],'#8a5a35','stroke-dasharray="8 4"');
+  w+=pipe([[4.15,-5.3],[4.15,-1.6],[6.6,-1.6]],'#8a5a35','stroke-dasharray="8 4"');
+  w+=pipe([[4.45,-5.9],[4.45,-1.6]],'#5b8a72','stroke-dasharray="3 4"');
+  const fix=(x,z,t,dy=24)=>`<circle cx="${px(x)}" cy="${pz(z)}" r="10" fill="#e8f2f7" stroke="#1d6fb8" stroke-width="2"/>
+    <text x="${px(x)}" y="${pz(z)+dy}" font-size="10" fill="#40566a" text-anchor="middle">${t}</text>`;
+  w+=fix(-3.6,-5.35,'CHẬU RỬA',-16)+fix(4.15,-5.35,'BỒN CẦU Ø110',-16)
+    +fix(4.15,-4.45,'LAVABO')+fix(4.15,-2.1,'SEN + THOÁT SÀN Ø60');
+  w+=`<text x="${px(-5.1)}" y="${pz(-5.6)-10}" font-size="11" fill="#1d6fb8">CẤP Ø25 TỪ BỒN MÁI</text>
+      <text x="${px(0.2)}" y="${pz(-5.3)+18}" font-size="11" fill="#8a5a35">THOÁT Ø90</text>
+      <text x="${px(4.62)}" y="${pz(-3.6)}" font-size="10" fill="#5b8a72" transform="rotate(-90 ${px(4.62)} ${pz(-3.6)})">THÔNG HƠI Ø60 LÊN MÁI</text>
+      <text x="${px(6.1)}" y="${pz(-1.6)-10}" font-size="10.5" fill="#8a5a35">→ BỂ PHỐT 3 NGĂN</text>
+      <text x="235" y="548" font-size="11.5" fill="#40566a" text-anchor="middle">— CẤP LẠNH · — CẤP NÓNG · - - THOÁT · ·· THÔNG HƠI</text></svg>`;
+  const circuits=`<div class="note" style="text-align:left"><b>Bảng mạch điện (tủ CB tổng 63A, chống giật ELCB 30mA):</b><br>
+  · CB1 chiếu sáng tầng 1 · CB2 ổ cắm tầng 1 · CB3 bếp từ + lò (dây 4 mm², CB 32A)<br>
+  · CB4 điều hòa khách · CB5–CB7 điều hòa 3 phòng ngủ (mỗi máy 1 mạch 2,5 mm², CB 16A)<br>
+  · CB8 chiếu sáng + ổ cắm tầng 2 · CB9 bình nước nóng (dây 2,5 mm², CB 20A) · CB10 bơm nước<br>
+  · Tiếp địa cọc đồng Ø16 dài 2,4 m, dây PE vàng-xanh tới mọi ổ cắm<br>
+  <b>Nước:</b> bồn inox 1.000 L trên mái + bơm tăng áp, cấp Ø25 xuống Ø20 tại thiết bị;
+  thoát xí Ø110 riêng, thoát sàn/chậu Ø60–90, thông hơi Ø60 xuyên mái, bể phốt 3 ngăn ≈ 4 m³ sau nhà.</div>`;
+  return {elec:e1,elec2:e2,water:w,circuits};
+}
 
 </script>
 </body>
